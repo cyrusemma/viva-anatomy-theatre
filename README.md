@@ -1,1 +1,48 @@
-# viva-anatomy-theatre
+# Viva Anatomy Theatre
+
+A 3D medical education website. Learn the body by opening it.
+
+- **Opening film**: scroll to peel the skin, separate the muscles and follow the vessels to a beating heart.
+- **Atlas**: more than 1,700 named structures to search, isolate and take apart.
+- **Heart**: the cardiac cycle, the conduction system and coronary artery territories.
+- **Operations**: coronary artery bypass, open appendicectomy and craniotomy for extradural clot, step by step.
+- **Test yourself**: name the structure, multiple choice and oral exam questions.
+
+Viva is a study aid. It is not a medical device or medical advice, and its teaching content has not yet been reviewed by a clinician.
+
+## Run it on your computer
+
+There is nothing to install or build. Serve the folder and open it in a browser:
+
+```
+python3 -m http.server 8000
+```
+
+Then go to http://localhost:8000. Opening `index.html` directly from disk will not work, because browsers block modules and data files loaded that way.
+
+## Put it online
+
+The site is plain static files, so any static host works. With GitHub Pages: **Settings > Pages > Deploy from a branch > main > / (root)**.
+
+## Where things are
+
+| Path | What it holds |
+| --- | --- |
+| `index.html`, `css/` | Page structure and styles |
+| `js/content.js` | All teaching text and questions |
+| `js/view-*.js` | One file for each part of the site |
+| `js/op-*.js` | The three operations |
+| `js/engine.js`, `js/tissue.js`, `js/kit.js` | Rendering, tissue surfaces, instruments and incisions |
+| `data/`, `pack/` | Anatomy names and notes, and the 3D models |
+
+## Credits and licences
+
+- Anatomy: [Z-Anatomy](https://www.z-anatomy.com), CC BY-SA 4.0, derived from BodyParts3D, © The Database Center for Life Science, CC BY-SA 2.1 Japan. Simplified, recoloured and split for this site.
+- Sectioned heart and kidneys: [HuBMAP Human Reference Atlas](https://humanatlas.io), CC BY 4.0. One vessel was renamed.
+- Structure notes: Wikipedia, collected by Z-Anatomy, CC BY-SA 3.0.
+- CT image: [James Heilman, MD](https://commons.wikimedia.org/wiki/File:EpiduralHematoma.jpg), CC BY-SA 4.0.
+- Appendix photograph: [Hic et nunc](https://commons.wikimedia.org/wiki/File:Appendix_vermiformis.jpg), public domain.
+- Lighting panorama: [Poly Haven](https://polyhaven.com), CC0.
+- [three.js](https://threejs.org) and [meshoptimizer](https://github.com/zeux/meshoptimizer), MIT.
+
+The adapted anatomy data in `data/` and `pack/` is shared under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).

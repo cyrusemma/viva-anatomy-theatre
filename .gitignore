@@ -1,0 +1,7 @@
+# working copies: the site loads the packed versions in pack/
+data/*.bin
+tex/theatre.hdr
+dev.html
+dev-op.html
+js/RGBELoader.js
+.DS_Store

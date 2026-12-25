@@ -1,0 +1,24 @@
+import { V, clamp, reduced } from './engine.js';
+import { OPS } from './content.js';
+import { monitor } from './ecg.js';
+const $ = q => document.querySelector(q); const FILES = { cabg: './op-cabg.js', appendix: './op-appendix.js', craniotomy: './op-craniotomy.js' };
+const RATE = { cabg: 11, appendix: 10, craniotomy: 10 }; const made = {};
+export class OpView {
+  constructor(st, app) {
+    this.st = st; this.app = app; this.lab = true; this.strip = {}; $('#t-play').onclick = () => this.toggle(); $('#t-prev').onclick = () => this.step(-1); $('#t-next').onclick = () => this.step(1); $('#t-bar').oninput = e => { this.play = false; this.T = +e.target.value; this.touched = true; this.ui(); }; $('#t-lab').onclick = () => { this.lab = !this.lab; $('#t-lab').setAttribute('aria-pressed', this.lab); this.li = -1; };
+    addEventListener('keydown', e => { if (!this.st.alive(this) || /INPUT|BUTTON|SUMMARY|A/.test(e.target.tagName)) return; if (e.key === ' ') { e.preventDefault(); this.toggle(); } if (e.key === 'ArrowRight') this.step(1); if (e.key === 'ArrowLeft') this.step(-1); });
+  }
+  async load(id) { this.id = id; const m = await import(FILES[id]); const K = Object.values(m).find(x => x.systems); await this.app.need(K.systems); if (!made[id]) made[id] = await new K(this.st).build(); this.op = made[id]; this.cams = m.CAMS; this.txt = OPS[id]; }
+  enter() { const r = this.st.rig; r.free = true; r.home(); r.speed = 2.1; this.T = this.start ?? .001; this.start = undefined; this.play = !reduced; this.i = this.li = -1; this.n = this.txt.steps.length; const b = $('#t-bar'); b.max = this.n - .001; $('#t-ticks').replaceChildren(...[...Array(this.n - 1)].map((_, i) => { const x = document.createElement('i'); x.style.left = (i + 1) / this.n * 100 + '%'; return x; })); $('#s-op').textContent = this.txt.title; this.op.T = this.T; this.op.enter(); this.ui(); r.snap(); this.strip = {}; }
+  leave() { this.op.leave(); this.app.tags([]); this.st.post.uAper.value = 0; }
+  toggle() { if (this.play) this.play = false; else { if (this.T % 1 > .975) this.T = Math.min(this.n - .001, Math.floor(this.T) + 1.001); this.play = this.T < this.n - .003; } this.ui(); }
+  step(d) { const i = Math.floor(this.T); this.T = clamp(d < 0 && this.T % 1 > .25 ? i : i + d, 0, this.n - 1) + .001; this.play = !reduced; if (reduced) this.T += .95; this.st.rig.home(); this.ui(); }
+  ui() { $('#t-play').textContent = this.play ? 'Pause' : this.T >= this.n - .02 ? 'Finished' : this.T % 1 > .975 ? 'Next step' : 'Play step'; $('#t-next').disabled = this.T >= this.n - 1; $('#t-prev').disabled = this.T < .05; $('#t-bar').value = this.T;
+    const i = Math.min(this.n - 1, Math.floor(this.T)); if (i === this.i) return; this.i = i; const s = this.txt.steps[i]; $('#s-n').textContent = `Step ${i + 1} of ${this.n}`; $('#s-t').textContent = s.t; $('#s-d').textContent = s.d; $('#s-w').textContent = s.w; $('#s-x').textContent = s.x; $('#s-q').textContent = s.q; $('#s-a').textContent = s.a; $('#s-qa').open = false; const g = s.img, F = $('#s-f'); F.hidden = !g; F.replaceChildren(); if (g) { const im = new Image(g.w, g.h), fc = document.createElement('figcaption'), l = document.createElement('a'); im.src = g.src; im.alt = g.alt; l.href = g.url; l.rel = 'noopener'; l.target = '_blank'; l.textContent = `${g.by}, ${g.lic}`; fc.append(g.cap + ' Image: ', l, '.'); F.append(im, fc); } $('.step').scrollTop = 0; $('#t-bar').setAttribute('aria-valuetext', `Step ${i + 1}, ${s.t}`);
+    const c = this.cams[i], w = innerWidth > 760; this.st.rig.shot({ ...c, dist: c.dist * (w ? 1.12 : .82), shift: [w ? .12 : 0, w ? -.03 : .06] }); this.st.post.uAper.value = c.ap || 0; }
+  frame(dt, time) {
+    if (this.play) { const i = Math.floor(this.T); this.T += dt / RATE[this.id]; if (this.T >= i + .985) { this.T = i + .985; this.play = false; } this.ui(); }
+    this.op.apply(this.T, time); const i = this.i, on = this.lab && this.T % 1 > .3; if (on !== this.lo || i !== this.li) { this.lo = on; this.li = i; this.app.tags(on ? (this.op.labels[i] || []).map(([n, f]) => [n, () => f(this.op)]) : []); }
+    const v = this.op.vitals(); monitor($('#ecg'), this.strip, dt, v.rhythm, typeof v.hr === 'number' && v.hr ? v.hr : 75); this.vt = (this.vt || 0) + dt; if (this.vt > .3 || !this.vk) { this.vt = 0; const rows = [['Heart rate', v.hr || 0], ['Mean BP', v.map]]; if (v.icp !== undefined) rows.push(['ICP', v.icp], ['CPP', v.cpp]); if (v.temp) rows.push(['Temp °C', v.temp]); if (v.act) rows.push(['ACT, s', v.act], ['Circuit', v.cpb.replace(' bypass', '')], ['Aorta', v.clamp ? 'Clamped' : 'Open']); const k = JSON.stringify(rows); if (k !== this.vk) { this.vk = k; $('#vit').replaceChildren(...rows.map(([a, b]) => { const d = document.createElement('div'), t = document.createElement('dt'), e = document.createElement('dd'); t.textContent = a; e.textContent = b; d.append(t, e); return d; })); } }
+  }
+}
