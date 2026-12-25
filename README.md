@@ -2,6 +2,8 @@
 
 A 3D medical education website. Learn the body by opening it.
 
+**Live site:** https://cyrusemma.github.io/viva-anatomy-theatre/
+
 - **Opening film**: scroll to peel the skin, separate the muscles and follow the vessels to a beating heart.
 - **Atlas**: more than 1,700 named structures to search, isolate and take apart.
 - **Heart**: the cardiac cycle, the conduction system and coronary artery territories.
@@ -12,28 +14,28 @@ Viva is a study aid. It is not a medical device or medical advice, and its teach
 
 ## Run it on your computer
 
-There is nothing to install or build. Serve the folder and open it in a browser:
+There is nothing to install or build. The site is in `docs/`. Serve that folder and open it in a browser:
 
 ```
-python3 -m http.server 8000
+python3 -m http.server 8000 -d docs
 ```
 
 Then go to http://localhost:8000. Opening `index.html` directly from disk will not work, because browsers block modules and data files loaded that way.
 
 ## Put it online
 
-The site is plain static files, so any static host works. With GitHub Pages: **Settings > Pages > Deploy from a branch > main > / (root)**.
+The site is plain static files, so any static host works. With GitHub Pages: **Settings > Pages > Deploy from a branch > main > /docs**.
 
 ## Where things are
 
 | Path | What it holds |
 | --- | --- |
-| `index.html`, `css/` | Page structure and styles |
-| `js/content.js` | All teaching text and questions |
-| `js/view-*.js` | One file for each part of the site |
-| `js/op-*.js` | The three operations |
-| `js/engine.js`, `js/tissue.js`, `js/kit.js` | Rendering, tissue surfaces, instruments and incisions |
-| `data/`, `pack/` | Anatomy names and notes, and the 3D models |
+| `docs/index.html`, `docs/css/` | Page structure and styles |
+| `docs/js/content.js` | All teaching text and questions |
+| `docs/js/view-*.js` | One file for each part of the site |
+| `docs/js/op-*.js` | The three operations |
+| `docs/js/engine.js`, `docs/js/tissue.js`, `docs/js/kit.js` | Rendering, tissue surfaces, instruments and incisions |
+| `docs/data/`, `docs/pack/` | Anatomy names and notes, and the 3D models |
 
 ## Credits and licences
 
@@ -45,4 +47,4 @@ The site is plain static files, so any static host works. With GitHub Pages: **S
 - Lighting panorama: [Poly Haven](https://polyhaven.com), CC0.
 - [three.js](https://threejs.org) and [meshoptimizer](https://github.com/zeux/meshoptimizer), MIT.
 
-The adapted anatomy data in `data/` and `pack/` is shared under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+The adapted anatomy data in `docs/data/` and `docs/pack/` is shared under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).

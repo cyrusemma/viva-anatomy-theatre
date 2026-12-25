@@ -1,7 +1,7 @@
 # working copies: the site loads the packed versions in pack/
-data/*.bin
-tex/theatre.hdr
+docs/data/*.bin
+docs/tex/theatre.hdr
 dev.html
 dev-op.html
-js/RGBELoader.js
+docs/js/RGBELoader.js
 .DS_Store
