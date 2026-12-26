@@ -1,5 +1,5 @@
 import { U } from './tissue.js';
-import { Stage, V, ss, clamp, quality, reduced } from './engine.js';
+import { Stage, V, ss, clamp, reduced } from './engine.js';
 import { Film } from './view-film.js';
 import { Atlas } from './view-atlas.js';
 import { Heart } from './view-heart.js';
@@ -27,7 +27,7 @@ let turn = 0; async function go() {
     await boot; if (app.id) await new Promise(r => setTimeout(r, reduced ? 0 : 320)); if (my !== turn) return; if (app.view) { app.view.leave(); app.view = null; } let v = null;
     if (make[kind]) { if (sys[kind]) await app.need(sys[kind]); v = views[kind] ||= make[kind](); if (kind === 'op') await v.load(id); } if (my !== turn) return;
     app.id = id; app.view = v; document.body.dataset.view = kind; scrollTo(0, 0); st.resize(); document.querySelectorAll('#nav a').forEach(a => { const h = a.hash.slice(1); (h === kind || (kind === 'op' && h === 'theatre')) ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); }); st.quiet = kind === 'sources'; if (st.quiet) { for (const k in st.systems) st.systems[k].reset(); st.rig.free = false; }
-    if (v) v.enter(); st.frame(); await new Promise(r => setTimeout(r, 60)); curtain.classList.add('off'); window.ready = 1; if (/hold/.test(location.search)) window.hold = 1;
+    if (v) v.enter(); st.frame(true); await new Promise(r => setTimeout(r, 60)); curtain.classList.add('off'); window.ready = 1; if (/hold/.test(location.search)) window.hold = 1;
   } catch (e) { console.error(e); if (my === turn) fail('Something did not load. Check the connection and reload the page.'); }
 }
 st.progress = () => { }; const boot = st.init((n, d) => { prog[n] = d; show(); });
@@ -40,7 +40,8 @@ const v3 = V(); function labels() {
   for (const l of L) { l.bw = l.t.w ||= l.t.b.offsetWidth; const lf = l.x - off - l.bw > pl, rt = l.x + off + l.bw < w - pr; l.s = small ? (l.x < mx ? -1 : 1) : l.x < mx ? (lf || !rt ? -1 : 1) : (rt || !lf ? 1 : -1); }
   for (const s of [-1, 1]) { const g = L.filter(l => l.s === s).sort((a, b) => a.y - b.y); let last = -1e9, over = 0; for (const l of g) { l.gy = Math.max(l.y - 12, last + gap, l.x + off * s + (s > 0 ? l.bw : 0) > mon ? 290 : 0); last = l.gy; over = Math.max(over, l.gy - l.y); } for (const l of g) { const { t } = l, gy = l.gy - over * .5; t.y = t.y === null ? gy : t.y + (gy - t.y) * .25; t.d.style.transform = `translate(${l.x.toFixed(1)}px,${l.y.toFixed(1)}px)`; const dy = t.y - l.y, dx = (small ? Math.max(12, Math.min(off, s > 0 ? w - 8 - l.x - l.bw : l.x - l.bw - 8)) : off) * s; t.u.style.width = Math.hypot(dx, dy) + 'px'; t.u.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`; t.b.style.left = dx + 'px'; t.b.style.top = dy + 'px'; t.d.className = 'on' + (s < 0 ? ' l' : ''); } }
 }
-let slow = 0, seen = 0; st.updates.add((dt, t) => app.view?.frame(dt, t)); function tick() {
-  requestAnimationFrame(tick); if (window.hold || document.hidden || !app.id || (st.quiet && ++st.idle > 2)) return; if (!st.quiet) st.idle = 0; const a = performance.now(); st.frame(); labels(); const raw = a - (tick.p || a); tick.p = a; if (raw < 400) { seen++; slow += raw; } if (seen === 50) { if (slow / seen > 30 && quality.dpr > .75 && !/lite/.test(location.search)) { quality.dpr = Math.max(.75, quality.dpr * .8); st.resize(); } seen = slow = 0; }
+st.updates.add((dt, t) => app.view ? app.view.frame(dt, t) : false); let last = 0; function tick(now) {
+  requestAnimationFrame(tick); if (window.hold || document.hidden || !app.id || st.quiet) { last = 0; return; }
+  if (st.frame()) { labels(); if (last) st.govern(now - last); last = now; } else last = 0;
 }
-addEventListener('hashchange', go); try { const h = window.claude?.hot; h?.snapshot?.(() => ({ T: views.op?.T })); h?.ready?.then?.(s => { if (s?.T && views.op) views.op.T = s.T; }); } catch { } go(); tick();
+addEventListener('hashchange', go); try { const h = window.claude?.hot; h?.snapshot?.(() => ({ T: views.op?.T })); h?.ready?.then?.(s => { if (s?.T && views.op) views.op.T = s.T; }); } catch { } go(); requestAnimationFrame(tick);

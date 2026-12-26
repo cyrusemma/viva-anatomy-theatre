@@ -37,5 +37,5 @@ export class Atlas {
     ul.replaceChildren(...(hit.length ? hit.map(([n]) => { const li = document.createElement('li'), b = document.createElement('button'), s = document.createElement('small'); b.append(n[0]); s.textContent = NAMES[n[1]]; b.append(s); b.onclick = () => this.go(n[0], n[1]); li.append(b); return li; }) : [Object.assign(document.createElement('li'), { textContent: 'Nothing matches. Try one word, in English or Latin.' })]));
   }
   async go(name, sys) { $('#hits').replaceChildren(); $('#find').value = ''; $('#find').blur(); if (!this.on.has(sys)) await this.toggle(sys, true); const p = this.st.systems[sys].find(name); this.iso = null; if (sys !== 'skin') this.on.delete('skin'); if (!['skin', 'fascia', 'muscle'].includes(sys)) { this.on.delete('muscle'); this.on.delete('fascia'); } this.sync(); p.hid = false; this.select(p); this.focus(p); }
-  frame() { }
+  frame() { return false; }
 }

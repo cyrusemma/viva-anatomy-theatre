@@ -1,11 +1,10 @@
 // Renderer, loader, camera rig and post-processing (bloom, depth of field, contact shadow, tone curve).
 import * as THREE from 'three';
 import { HDRLoader } from './HDRLoader.js';
-import { MeshoptDecoder } from './meshopt_decoder.module.js';
-import { U, makeTissue, makeDepth, makePick } from './tissue.js';
+import { bytes, decode } from './decode.js';
+import { U, makeTissue, makeDepth, makePick, makePre } from './tissue.js';
 
-export const LO = [-.36, -.02, -.2], SZ = [.72, 1.76, .42];
-export const SYSTEMS = ['skin', 'fascia', 'muscle', 'bone', 'joint', 'heart', 'vheart', 'vessel', 'nerve', 'brain', 'organ', 'lymph'];
+export const SYSTEMS = ['skin', 'fascia', 'muscle', 'bone', 'joint', 'heart', 'vheart', 'vessel', 'nerve', 'brain', 'organ', 'lymph', 'stern', 'fem'];
 export const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 export const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 export const lerp = (a, b, t) => a + (b - a) * t;
@@ -13,19 +12,28 @@ export const ss = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * 
 export const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
 const small = Math.min(innerWidth, innerHeight) < 600 || (navigator.maxTouchPoints > 1 && innerWidth < 1100);
-const lite = /lite/.test(location.search);
-export const quality = lite ? { small, dpr: 1, msaa: 0, dof: 10 } : { small, dpr: Math.min(devicePixelRatio || 1, small ? 1.5 : 1.75), msaa: small ? 2 : 4, dof: small ? 14 : 26 };
+const qs = new URLSearchParams(location.search), lite = qs.has('lite');
+// Quality steps. The site times itself on this device, starts at the step that fits, then moves up or down to hold a smooth frame rate.
+const LEVELS = [
+  { px: .38e6, msaa: 0, det: 0, sh: 1024, dof: 0, err: 1.9 },
+  { px: .65e6, msaa: 2, det: 0, sh: 1024, dof: 8, err: 1.5 },
+  { px: 1.05e6, msaa: 2, det: 1, sh: 1024, dof: 10, err: 1.15 },
+  { px: 1.6e6, msaa: 4, det: 2, sh: 2048, dof: 14, err: .9 },
+  { px: 2.5e6, msaa: 4, det: 2, sh: 2048, dof: 18, err: .75 },
+  { px: 4.2e6, msaa: 4, det: 2, sh: 2048, dof: 24, err: .6 }];
+const store = { get(k) { try { return localStorage[k]; } catch { } }, set(k, v) { try { localStorage[k] = v; } catch { } } };
+export const quality = { small, level: lite ? 0 : qs.has('level') ? +qs.get('level') : +(store.get('vivaLevel') ?? (small ? 2 : 3)), fixed: lite || qs.has('level') };
 
 const FS = `varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }`;
 export class Stage {
   constructor(canvas) {
     this.canvas = canvas;
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
-    r.setPixelRatio(1); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; r.toneMapping = THREE.NoToneMapping; r.outputColorSpace = THREE.LinearSRGBColorSpace;
+    r.setPixelRatio(1); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; r.shadowMap.autoUpdate = false; r.info.autoReset = true; r.toneMapping = THREE.NoToneMapping; r.outputColorSpace = THREE.LinearSRGBColorSpace;
     this.scene = new THREE.Scene(); this.camera = new THREE.PerspectiveCamera(30, 1, .01, 12);
     this.systems = {}; this.updates = new Set();
     this.key = new THREE.SpotLight(0xfff4e6, 9, 0, .5, .65, 0); this.key.position.set(.5, 2.7, 1.5); this.key.target.position.set(0, 1.1, 0);
-    this.key.castShadow = true; const sh = this.key.shadow; sh.mapSize.set(small || lite ? 1024 : 2048, small || lite ? 1024 : 2048); sh.bias = -.0006; sh.normalBias = .0012; sh.radius = 5; sh.camera.near = .3; sh.camera.far = 6;
+    this.key.castShadow = true; const sh = this.key.shadow; sh.mapSize.set(1024, 1024); sh.bias = -.0006; sh.normalBias = .0012; sh.radius = 5; sh.camera.near = .3; sh.camera.far = 6;
     this.rim = new THREE.DirectionalLight(0x9fd8d2, 1.1); this.rim.position.set(-1.6, 1.8, -2);
     this.fill = new THREE.DirectionalLight(0xffd9c0, .35); this.fill.position.set(-2, .6, 2);
     this.scene.add(this.key, this.key.target, this.rim, this.rim.target, this.fill, this.fill.target);
@@ -38,12 +46,12 @@ export class Stage {
     this.rig = new Rig(this);
     this.post = { uBloom: { value: .16 }, uAper: { value: 0 }, uFocus: { value: 1.5 }, uExp: { value: 1 }, uAO: { value: 1 }, uFade: { value: 1 }, uVig: { value: .55 }, uSat: { value: .94 } };
     this._post(); this.resize(); addEventListener('resize', () => this.resize());
-    this.clock = new THREE.Clock(); this.frames = 0; this._fps = 60;
+    this.clock = new THREE.Clock(); this.need = 3; this.gov = { n: 0, sum: 0, good: 0, ceil: LEVELS.length - 1, wait: 0 }; this._cam = new Float64Array(20); this.setLevel(quality.level, true);
   }
   _post() {
     const mk = (fs, u) => new THREE.ShaderMaterial({ vertexShader: FS, fragmentShader: fs, uniforms: u, depthTest: false, depthWrite: false });
     const HF = { type: THREE.HalfFloatType, depthBuffer: false };
-    this.rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: quality.msaa }); this.rt.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType);
+    this.rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: LEVELS[quality.level].msaa }); this.rt.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType);
     this.rA = new THREE.WebGLRenderTarget(4, 4, HF); this.b1 = new THREE.WebGLRenderTarget(4, 4, HF); this.b2 = new THREE.WebGLRenderTarget(4, 4, HF);
     const lin = `uniform float uN,uF; float lz(float d){ return uN*uF/(uF-d*(uF-uN)); }`;
     const nf = this.nf = { uN: { value: .01 }, uF: { value: 12 } };
@@ -55,31 +63,48 @@ export class Stage {
         gl_FragColor=vec4(vec3(clamp(1.-o/12.*2.1,0.,1.)),1.); }`, { tD: { value: this.rt.depthTexture }, uPx: { value: new THREE.Vector2() }, uTan: { value: 1 }, uAsp: { value: 1 }, ...nf });
     this.mBr = mk(`varying vec2 vUv; uniform sampler2D tC; uniform vec2 uPx; void main(){ vec3 c=vec3(0); for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++){ vec3 s=min(texture2D(tC,vUv+vec2(x,y)*uPx*1.3).rgb,vec3(14.)); c+=s/(1.+max(s.r,max(s.g,s.b))); } c/=9.; c=c/(1.-min(.97,max(c.r,max(c.g,c.b)))); float l=max(c.r,max(c.g,c.b)); gl_FragColor=vec4(c*smoothstep(.75,2.2,l),1.); }`, { tC: { value: this.rt.texture }, uPx: { value: new THREE.Vector2() } });
     this.mBl = mk(`varying vec2 vUv; uniform sampler2D tC; uniform vec2 uD; void main(){ vec3 c=vec3(0); float w=0.; for(int i=-7;i<=7;i++){ float g=exp(-float(i*i)/18.); c+=g*texture2D(tC,vUv+uD*float(i)).rgb; w+=g; } gl_FragColor=vec4(c/w,1.); }`, { tC: { value: null }, uD: { value: new THREE.Vector2() } });
-    this.mF = mk(`varying vec2 vUv; uniform sampler2D tC,tD,tA,tB; uniform vec2 uPx; uniform float uBloom,uAper,uFocus,uExp,uAO,uFade,uVig,uSat,uAsp,uT; ${lin}
+    this.mF = mk(`varying vec2 vUv; uniform sampler2D tC,tD,tA,tB; uniform vec2 uPx; uniform float uBloom,uAper,uFocus,uExp,uAO,uFade,uVig,uSat,uAsp,uT; uniform int uTaps; uniform vec3 uFadeC; ${lin}
       float coc(float z){ return clamp(uAper*abs(z-uFocus)/z,0.,.022); }
       vec3 sc(vec2 u){ vec3 c=min(texture2D(tC,u).rgb,vec3(30.)); vec2 q=uPx; float a=(texture2D(tA,u+q*vec2(1.,0.)).r+texture2D(tA,u-q*vec2(1.,0.)).r+texture2D(tA,u+q*vec2(0.,1.)).r+texture2D(tA,u-q*vec2(0.,1.)).r)*.25; return c*mix(1.,a,uAO); }
+      vec3 sc1(vec2 u){ return min(texture2D(tC,u).rgb,vec3(30.))*mix(1.,texture2D(tA,u).r,uAO); }
       vec3 aces(vec3 x){ x*=.62; return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.); }
-      void main(){ vec3 c; if(uAper>0.0001){ float z0=lz(texture2D(tD,vUv).r); float r0=coc(z0); c=sc(vUv); float w=1.; float a=6.283*fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.0671,.00583))));
-          for(int i=0;i<${quality.dof};i++){ float f=sqrt((float(i)+.5)/float(${quality.dof})); float t=a+float(i)*2.39996; vec2 o=vec2(cos(t)/uAsp,sin(t))*f; vec2 u=vUv+o*max(r0,.006*step(.0001,uAper)); float z=lz(texture2D(tD,u).r); float r=coc(z); float k=z<z0-.01?r:min(r,r0); float ww=smoothstep(0.,.0016,k-f*max(r0,.006)+.0016); c+=sc(u)*ww; w+=ww; } c/=w; } else c=sc(vUv);
+      void main(){ vec3 c; if(uAper>0.0001&&uTaps>0){ float z0=lz(texture2D(tD,vUv).r); float r0=coc(z0); c=sc(vUv); float w=1.; float a=6.283*fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.0671,.00583))));
+          for(int i=0;i<24;i++){ if(i>=uTaps) break; float f=sqrt((float(i)+.5)/float(uTaps)); float t=a+float(i)*2.39996; vec2 o=vec2(cos(t)/uAsp,sin(t))*f; vec2 u=vUv+o*max(r0,.006*step(.0001,uAper)); float z=lz(texture2D(tD,u).r); float r=coc(z); float k=z<z0-.01?r:min(r,r0); float ww=smoothstep(0.,.0016,k-f*max(r0,.006)+.0016); c+=sc1(u)*ww; w+=ww; } c/=w; } else c=sc(vUv);
         c+=texture2D(tB,vUv).rgb*uBloom; vec2 d=vUv-.5; c*=1.-uVig*smoothstep(.12,.62,dot(d,d)*1.5); c*=uExp;
         c=aces(c); float l=dot(c,vec3(.2126,.7152,.0722)); c=mix(vec3(l),c,uSat); c=mix(12.92*c,1.055*pow(max(c,vec3(0.)),vec3(1./2.4))-.055,step(.0031308,c));
-        c+=(fract(sin(dot(gl_FragCoord.xy+fract(uT)*61.,vec2(12.9898,78.233)))*43758.5453)-.5)*.014; gl_FragColor=vec4(c*uFade,1.); }`,
-      { tC: { value: this.rt.texture }, tD: { value: this.rt.depthTexture }, tA: { value: this.rA.texture }, tB: { value: this.b1.texture }, uPx: { value: new THREE.Vector2() }, uAsp: { value: 1 }, uT: U.uTime, ...this.post, ...nf });
+        c+=(fract(sin(dot(gl_FragCoord.xy+fract(uT)*61.,vec2(12.9898,78.233)))*43758.5453)-.5)*.014; gl_FragColor=vec4(mix(uFadeC,c,uFade),1.); }`,
+      { tC: { value: this.rt.texture }, tD: { value: this.rt.depthTexture }, tA: { value: this.rA.texture }, tB: { value: this.b1.texture }, uPx: { value: new THREE.Vector2() }, uAsp: { value: 1 }, uTaps: { value: 14 }, uFadeC: { value: new THREE.Vector3(.04, .06, .2) }, uT: U.uTime, ...this.post, ...nf });
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mF); this.quad.frustumCulled = false; this.qs = new THREE.Scene(); this.qs.add(this.quad); this.qc = new THREE.Camera();
     this.pickRT = new THREE.WebGLRenderTarget(1, 1);
   }
   resize() {
-    const w = this.canvas.clientWidth || innerWidth, h = this.canvas.clientHeight || innerHeight, p = quality.dpr;
+    const w = this.canvas.clientWidth || innerWidth, h = this.canvas.clientHeight || innerHeight, p = this.scale = Math.min(2, devicePixelRatio || 1, Math.sqrt(LEVELS[quality.level].px * (this.shrink || 1) / (w * h)));
     const W = Math.max(2, Math.round(w * p)), H = Math.max(2, Math.round(h * p));
-    this.renderer.setSize(W, H, false); this.w = w; this.h = h; this.camera.aspect = w / h;
+    this.need = 3; if (this.W !== W || this.H !== H) { this.W = W; this.H = H; this.renderer.setSize(W, H, false); } this.w = w; this.h = h; this.camera.aspect = w / h;
     this.rt.setSize(W, H); this.rA.setSize(W >> 1, H >> 1); this.b1.setSize(W >> 2, H >> 2); this.b2.setSize(W >> 2, H >> 2);
     this.mAO.uniforms.uPx.value.set(2 / W, 2 / H); this.mBr.uniforms.uPx.value.set(2 / W, 2 / H); this.mF.uniforms.uPx.value.set(1.5 / W, 1.5 / H);
     for (const m of [this.mAO, this.mF]) m.uniforms.uAsp.value = w / h; this.bg.uAsp.value = w / h;
   }
-  async init(onProgress) {
+  setLevel(n, quiet) {
+    n = clamp(n, 0, LEVELS.length - 1); const L = LEVELS[quality.level = n], sh = this.key.shadow; U.uDet.value = L.det; this.mF.uniforms.uTaps.value = L.dof; this.err = L.err;
+    if (this.rt.samples !== L.msaa) { this.rt.dispose(); this.rt.samples = L.msaa; } if (sh.mapSize.x !== L.sh) { sh.map?.dispose(); sh.map = null; sh.mapSize.set(L.sh, L.sh); } this._sig = null; this.resize(); if (!quiet && !quality.fixed) store.set('vivaLevel', n);
+  }
+  // time a few real frames, behind the loading curtain, and pick the step that fits this device
+  measure() {
+    if (quality.fixed || this.measured) return; this.measured = true; const gl = this.renderer.getContext(), px = new Uint8Array(4), one = () => { const a = performance.now(); this.need = 1; this.frame(true); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return performance.now() - a; };
+    for (let k = 0; k < 4; k++) { one(); const t = Math.min(one(), one()), L = quality.level; if (t > 24 && L > 0) this.setLevel(Math.max(0, L - (t > 70 ? 3 : t > 40 ? 2 : 1))); else if (t < 6.5 && L < LEVELS.length - 1 && k < 2) this.setLevel(L + 1); else break; if (t > 400) break; }
+  }
+  // called with the time between frames; keeps motion smooth by trading sharpness, never the other way round
+  govern(ms) {
+    const g = this.gov; if (quality.fixed || ms > 250) return; g.n++; g.sum += ms; if (g.n < 40) return; const m = g.sum / g.n; g.n = g.sum = 0; if (g.wait > 0) { g.wait--; return; }
+    if (m > 21) { g.good = 0; g.wait = 1; if (quality.level > 0) { this.setLevel(quality.level - (m > 45 ? 2 : 1)); g.ceil = quality.level; g.hold = 24; } else if ((this.shrink || 1) > .4) { this.shrink = (this.shrink || 1) * .75; this.resize(); } }
+    else if (m < 18) { if (g.hold > 0 && --g.hold === 0) g.ceil = Math.min(LEVELS.length - 1, g.ceil + 1); if (++g.good > 7 && quality.level < g.ceil) { g.good = 0; g.wait = 1; this.setLevel(quality.level + 1); } }
+  }
+  async init(onProgress) { let done; this.ready = new Promise(ok => done = ok); await this._init(onProgress); done(); }
+  async _init(onProgress) {
     this.progress = onProgress || (() => { });
     const tl = new THREE.TextureLoader(), t = u => new Promise((ok, no) => tl.load(u, x => { x.wrapS = x.wrapT = THREE.RepeatWrapping; x.anisotropy = 4; x.colorSpace = THREE.NoColorSpace; ok(x); }, undefined, no));
-    const [a, b, hdr] = await Promise.all([t('tex/detail1.jpg'), t('tex/detail2.jpg'), fetchBytes('pack/theatre.json', () => { }).then(b => { const d = new HDRLoader().parse(b), x = new THREE.DataTexture(d.data, d.width, d.height, THREE.RGBAFormat, d.type); x.colorSpace = THREE.LinearSRGBColorSpace; x.minFilter = x.magFilter = THREE.LinearFilter; x.flipY = true; x.needsUpdate = true; return x; }), MeshoptDecoder.ready]);
+    const [a, b, hdr] = await Promise.all([t('tex/detail1.jpg'), t('tex/detail2.jpg'), bytes('tex/theatre.hdr').then(b => { const d = new HDRLoader().parse(b.buffer), x = new THREE.DataTexture(d.data, d.width, d.height, THREE.RGBAFormat, d.type); x.colorSpace = THREE.LinearSRGBColorSpace; x.minFilter = x.magFilter = THREE.LinearFilter; x.flipY = true; x.needsUpdate = true; return x; })]);
     U.uD1.value = a; U.uD2.value = b; hdr.mapping = THREE.EquirectangularReflectionMapping;
     const pm = new THREE.PMREMGenerator(this.renderer); this.scene.environment = pm.fromEquirectangular(hdr).texture; hdr.dispose(); pm.dispose();
     this.scene.environmentIntensity = .42; this.scene.environmentRotation.y = 1.9;
@@ -89,33 +114,49 @@ export class Stage {
     await Promise.all(names.map(n => this._ld[n])); return names.map(n => this.systems[n]);
   }
   async _load(name) {
-    const [meta, buf] = await Promise.all([fetch(`data/${name}.json`).then(r => r.json()), fetchBytes(`pack/${name}.json`, (d) => this.progress(name, d))]);
-    const vb = MeshoptDecoder.decodeVertexBuffer ? null : null;
-    const vraw = new Uint8Array(meta.nv * 16), iraw = new Uint8Array(meta.ni * 4);
-    MeshoptDecoder.decodeVertexBuffer(vraw, meta.nv, 16, new Uint8Array(buf, 0, meta.vb));
-    MeshoptDecoder.decodeIndexBuffer(iraw, meta.ni, 4, new Uint8Array(buf, meta.vb, meta.ib));
-    const s = buildSystem(name, meta, vraw, new Uint32Array(iraw.buffer));
-    this.systems[name] = s; s.index = SYSTEMS.indexOf(name); this.scene.add(s.mesh); s.mesh.visible = false;
-    this.progress(name, 1); return s;
+    const d = await unpack(name, p => this.progress(name, p)), s = buildSystem(name, d); await this.warm(s);
+    this.systems[name] = s; s.index = SYSTEMS.indexOf(name); this.progress(name, 1); return s;
+  }
+  // hand the geometry to the graphics card while nobody is looking at it, so its first appearance does not stutter
+  async warm(s) {
+    const r = this.renderer; if (!this.scene.environment) await this.ready; this.wrt ||= new THREE.WebGLRenderTarget(8, 8, { type: THREE.HalfFloatType, samples: LEVELS[quality.level].msaa }); const m = s.mesh, hide = [];
+    this.scene.add(m, s.pre); s.commit(); m.visible = s.pre.visible = true;
+    if (r.compileAsync && !this.compiled) { this.compiled = 1; for (const k of ['fast', 'disc', 'cut']) { m.material = s.mats[k]; await r.compileAsync(this.scene, this.camera).catch(() => { }); } } m.material = s.mats.fast;
+    await new Promise(ok => (window.requestIdleCallback || setTimeout)(ok, { timeout: 200 }));
+    this.scene.children.forEach(o => { if (o.isObject3D && !o.isLight && o !== m && o !== s.pre && o.visible) { hide.push(o); o.visible = false; } });
+    m.visible = s.pre.visible = true; s.all(); r.setRenderTarget(this.wrt); r.render(this.scene, this.camera); r.setRenderTarget(null); hide.forEach(o => o.visible = true); m.visible = s.pre.visible = false;
   }
   pick(cx, cy, names) {
     const r = this.canvas.getBoundingClientRect(), x = cx - r.left, y = cy - r.top; const cam = this.camera;
     const g = this.rig; cam.setViewOffset(r.width, r.height, x + g.ox * r.width, y + g.oy * r.height, 1, 1); cam.updateProjectionMatrix();
     const vis = [], hid = []; this.scene.traverse(o => { if (o.isMesh || o.isPoints || o.isLine) { if (o.userData.sys && o.visible && names.includes(o.userData.sys.name)) vis.push(o); else if (o.visible) { hid.push(o); } } });
     hid.forEach(o => o.visible = false); vis.forEach(o => { o.userData.keep = o.material; o.material = o.userData.sys.pickMat ||= makePick(o.userData.sys.mat, o.userData.sys.index); });
-    const rd = this.renderer; const px = new Uint8Array(4); rd.shadowMap.autoUpdate = false; rd.setRenderTarget(this.pickRT); rd.setClearColor(0, 0); rd.clear(); rd.render(this.scene, cam); rd.readRenderTargetPixels(this.pickRT, 0, 0, 1, 1, px); rd.setRenderTarget(null); rd.shadowMap.autoUpdate = true;
+    const rd = this.renderer, up = rd.shadowMap.needsUpdate; rd.shadowMap.needsUpdate = false; const px = new Uint8Array(4); rd.setRenderTarget(this.pickRT); rd.setClearColor(0, 0); rd.clear(); rd.render(this.scene, cam); rd.readRenderTargetPixels(this.pickRT, 0, 0, 1, 1, px); rd.setRenderTarget(null); rd.shadowMap.needsUpdate = up; this.need = 2;
     vis.forEach(o => o.material = o.userData.keep); hid.forEach(o => o.visible = true); { const a = r.width / r.height; cam.setViewOffset(a, 1, g.ox * a, g.oy, a, 1); } cam.updateProjectionMatrix();
     if (px[3] < 128) return null; return this.systems[SYSTEMS[px[2]]].parts[px[0] + px[1] * 256];
   }
-  frame() {
-    const dt = Math.min(.05, this.clock.getDelta()); U.uTime.value += dt; this.dt = dt;
-    for (const f of this.updates) f(dt, U.uTime.value);
-    this.rig.update(dt);
-    for (const k in this.systems) this.systems[k].commit();
-    this.render();
+  poke() { this.need = Math.max(this.need, 2); }
+  frame(force) {
+    const dt = Math.min(.05, this.clock.getDelta()); U.uTime.value += dt; this.dt = dt; let live = false;
+    for (const f of this.updates) if (f(dt, U.uTime.value) !== false) live = true;
+    this.rig.update(dt); const c = this.camera; c.updateMatrixWorld();
+    const a = this._cam, m = c.matrixWorld.elements, q = c.projectionMatrix.elements; let mv = false; for (let i = 0; i < 20; i++) { const v = i < 16 ? m[i] : q[[0, 5, 8, 9][i - 16]]; if (Math.abs(v - a[i]) > 2e-6) { mv = true; a[i] = v; } }
+    let ch = false; for (const k in this.systems) if (this.systems[k].commit()) ch = true;
+    if (!(live || mv || ch || force || this.need > 0)) return false; if (this.need > 0) this.need--;
+    this.render(live); return true;
   }
-  render() {
-    const r = this.renderer, c = this.camera; c.updateMatrixWorld(); for (const k in this.systems) { const p = this.systems[k].mat.userData.proj; if (p) p.value.copy(c.projectionMatrix); }
+  // shadows are redrawn only when something that casts one has changed
+  shadows(live) {
+    let h = 7; const m = x => h = (Math.imul(h, 31) + (x * 8192 | 0)) | 0, b = U.uBeat.value; let heart = false;
+    for (const k in this.systems) { const s = this.systems[k], g = s.mesh, u = s.u; if (!g.visible || !g.castShadow) { m(1); continue; } m(s.ver + 2); m(u.uPeel.value.w); m(u.uCapOn.value); if (u.uCapOn.value) { m(u.uCut.value.w); m(u.uCut.value.x); m(u.uCut.value.y); } m(u.uHoleA.value.w); m(u.uHoleB.value.w); if (u.uBe.value && b.z) heart = true; }
+    const p = this.key.position; m(p.x); m(p.y); m(p.z); m(this.key.intensity > 0 ? 1 : 0); let up = h !== this._sig; this._sig = h; this._n = (this._n || 0) + 1;
+    if (heart) { const w = b.x + b.y * 3 + b.w * this._n + U.uHeartShift.value.y; if (Math.abs(w - (this._b ?? 9)) > .04 && this._n % (quality.level > 2 ? 2 : 3) === 0) { this._b = w; up = true; } }
+    if (this.props && live && (this.props === 2 || this._n % 3 === 0)) up = true; if (up) this.renderer.shadowMap.needsUpdate = true;
+  }
+  render(live = true) {
+    const r = this.renderer, c = this.camera; c.updateMatrixWorld(); this.shadows(live);
+    PM.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse); FR.setFromProjectionMatrix(PM); const pix = this.err * 2 * Math.tan(c.fov * Math.PI / 360) / this.H * 1e6;
+    for (const k in this.systems) { const s = this.systems[k]; s.pre.visible = false; if (!s.mesh.visible) continue; s.pose(!small); s.mesh.material.userData.proj.value.copy(c.projectionMatrix); s.cull(c.position, FR, pix); }
     this.nf.uN.value = c.near; this.nf.uF.value = c.far; this.mAO.uniforms.uTan.value = Math.tan(c.fov * Math.PI / 360);
     r.setRenderTarget(this.rt); r.setClearColor(0, 1); r.clear(); r.render(this.scene, c);
     const pass = (m, t) => { this.quad.material = m; r.setRenderTarget(t); r.render(this.qs, this.qc); };
@@ -126,64 +167,64 @@ export class Stage {
   }
 }
 
-async function fetchBytes(url, on) {
-  const r = await fetch(url); if (!r.ok) throw new Error(url + ' ' + r.status);
-  const total = +r.headers.get('content-length') || 0; if (!r.body || !total) return unpack(new Uint8Array(await r.arrayBuffer()));
-  const rd = r.body.getReader(), ch = []; let n = 0; for (; ;) { const { done, value } = await rd.read(); if (done) break; ch.push(value); n += value.length; on(Math.min(.99, n / total)); }
-  const out = new Uint8Array(n); let o = 0; for (const c of ch) { out.set(c, o); o += c.length; } return unpack(out);
+const PM = new THREE.Matrix4(), FR = new THREE.Frustum(), BASE = new URL('data/', document.baseURI).href;
+let wk = null, jobs = new Map(), jn = 0; function unpack(name, on) { // in a worker where possible, on the page where not
+  if (wk === null) try { wk = new Worker(new URL('./decode.worker.js', import.meta.url), { type: 'module' }); wk.onmessage = ({ data }) => { const j = jobs.get(data.id); if (!j) return; if (data.p) return j.on(data.p); jobs.delete(data.id); data.d ? j.ok(data.d) : decode(BASE, j.name, j.on).then(j.ok, j.no); }; wk.onerror = () => { wk = false; for (const [id, j] of jobs) { jobs.delete(id); decode(BASE, j.name, j.on).then(j.ok, j.no); } }; } catch { wk = false; }
+  if (!wk) return decode(BASE, name, on); return new Promise((ok, no) => { const id = ++jn; jobs.set(id, { ok, no, on, name }); wk.postMessage({ id, base: BASE, name }); });
 }
-// binary data travels as a base64 JSON string, because plain binary files are not served on public links
-function unpack(t) { const n = t.length - 2, C = 32768 * 3 / 3 * 4, pad = (t[n] === 61) + (t[n - 1] === 61), out = new Uint8Array(n / 4 * 3 - pad), td = new TextDecoder(); let o = 0; for (let i = 1; i <= n; i += C) { const s = atob(td.decode(t.subarray(i, Math.min(n + 1, i + C)))); for (let j = 0; j < s.length; j++) out[o++] = s.charCodeAt(j); } return out.buffer; }
 
 export class Part { // one named structure
   constructor(sys, i, m, right) {
     this.sys = sys; this.i = i; this.name = m.n; this.side = m.m ? (right ? 'r' : 'l') : m.s; const k = right ? -1 : 1;
     this.c = V(m.c[0] * k, m.c[1], m.c[2]); this.size = V(...m.b); this.ax = V(m.ax[0] * k, m.ax[1], m.ax[2]); this.act = m.a;
-    this.off = V(0, 0, 0); this.vis = 1; this.hi = 0; this.spin = 0; this.tint = [0, 0, 0, 0]; this.range = null;
+    this.off = V(0, 0, 0); this.vis = 1; this.hi = 0; this.spin = 0; this.tint = [0, 0, 0, 0]; this.rad = this.size.length() / 2; this.lod = 0;
   }
   get label() { return (this.side === 'l' ? 'Left ' : this.side === 'r' ? 'Right ' : '') + (this.side ? this.name[0].toLowerCase() + this.name.slice(1) : this.name); }
 }
 export class System {
-  constructor(name) { this.name = name; this.parts = []; this.dirty = true; }
+  constructor(name) { this.name = name; this.parts = []; this.dirty = true; this.ver = 0; }
   touch() { this.dirty = true; }
   find(n, side) { return this.parts.find(p => p.name === n && (side === undefined || p.side === side)); }
   all(re) { return this.parts.filter(p => re.test(p.name)); }
   commit() {
-    if (!this.dirty) return; this.dirty = false; const d = this.data; let any = false;
-    for (const p of this.parts) { const o = p.i * 16; d[o] = p.off.x; d[o + 1] = p.off.y; d[o + 2] = p.off.z; d[o + 3] = p.vis; d[o + 7] = p.hi; d[o + 11] = p.spin; d[o + 12] = p.tint[0]; d[o + 13] = p.tint[1]; d[o + 14] = p.tint[2]; d[o + 15] = p.tint[3]; if (p.vis > .002) any = true; }
-    this.tex.needsUpdate = true; this.any = any;
-    // only send visible structures to the GPU
-    let h = 0, n = 0; for (const p of this.parts) if (p.vis > .002) { h = (h * 31 + p.i + 1) | 0; n += p.irange[1]; }
-    if (h !== this._h) { this._h = h; const a = this.mesh.geometry.index, out = a.array; let q = 0; if (!this.I0) this.I0 = out.slice(); for (const p of this.parts) if (p.vis > .002) { out.set(this.I0.subarray(p.irange[0], p.irange[0] + p.irange[1]), q); q += p.irange[1]; } a.clearUpdateRanges(); a.addUpdateRange(0, q); a.needsUpdate = true; this.mesh.geometry.setDrawRange(0, q); }
+    if (!this.dirty) return false; this.dirty = false; this.ver++; const d = this.data; let part = false;
+    for (const p of this.parts) { const o = p.i * 16; d[o] = p.off.x; d[o + 1] = p.off.y; d[o + 2] = p.off.z; d[o + 3] = p.vis; d[o + 7] = p.hi; d[o + 11] = p.spin; d[o + 12] = p.tint[0]; d[o + 13] = p.tint[1]; d[o + 14] = p.tint[2]; d[o + 15] = p.tint[3]; if (p.vis > .002 && p.vis < .999) part = true; }
+    this.tex.needsUpdate = true; this.part = part; this.shade = null; return true;
   }
+  // choose the cheapest shader that can draw the present state
+  pose(pre) {
+    const u = this.u, cut = u.uCapOn.value > .5, disc = this.part || u.uGhost.value < .999 || u.uPeel.value.w > 0 || u.uHoleA.value.w > 0 || u.uHoleB.value.w > 0 || u.uLens.value.z > 0, m = this.mats[cut ? 'cut' : disc ? 'disc' : 'fast'];
+    this.mesh.material = m; const on = pre && !cut; this.pre.visible = on; m.depthWrite = !(on && disc); if (on) this.pre.material = this.pres[disc ? 1 : 0] ||= makePre(this.mat, disc);
+  }
+  // one draw list per frame: only structures in view, each at the level of detail its size on screen deserves
+  cull(eye, fr, pix) {
+    const P = fr.planes, R = this.rng, m = this.mesh, A = m._multiDrawStarts, B = m._multiDrawCounts, slack = this.u.uBe.value ? .02 + U.uHeartShift.value.length() : 0; let n = 0, end = -1;
+    for (const p of this.parts) {
+      if (p.vis <= .002) continue; const spin = p.spin !== 0, x = p.c.x + p.off.x, y = p.c.y + p.off.y, z = p.c.z + p.off.z, r = p.rad + slack; let out = false; for (let i = 0; i < 6; i++) { const q = P[i], nn = q.normal; if (nn.x * x + nn.y * y + nn.z * z + q.constant < -r) { out = true; break; } } if (out && !spin) continue;
+      const e = Math.max(.004, Math.hypot(x - eye.x, y - eye.y, z - eye.z) - r) * pix, o = p.i * 9; let L = 0; for (let k = this.lods - 1; k > 0; k--) if (R[o + k * 3 + 2] < (k === p.lod ? 1.15 : 1) * e) { L = k; break; } p.lod = L;
+      const s = R[o + L * 3], c = R[o + L * 3 + 1]; if (s === end) B[n - 1] += c; else { A[n] = s * 4; B[n++] = c; } end = s + c;
+    }
+    m._multiDrawCount = this.pre._multiDrawCount = n;
+  }
+  lists(starts, counts, min) { let n = 0, end = -1; const R = this.rng; for (const p of this.parts) { if (p.vis <= .5) continue; const o = p.i * 9; let L = 0; for (let k = this.lods - 1; k > 0; k--) if (R[o + k * 3 + 2] < min) { L = k; break; } const s = R[o + L * 3], c = R[o + L * 3 + 1]; if (s === end) counts[n - 1] += c; else { starts[n] = s * 4; counts[n++] = c; } end = s + c; } return n; }
+  all() { const m = this.mesh; m._multiDrawCount = this.pre._multiDrawCount = this.lists(m._multiDrawStarts, m._multiDrawCounts, 0); }
   show(v) { this.mesh.visible = v; }
   get u() { return this.mat.userData.u; }
-  reset() { for (const p of this.parts) { p.off.set(0, 0, 0); p.vis = 1; p.hi = 0; p.spin = 0; p.tint = [0, 0, 0, 0]; } const u = this.u; u.uPeel.value.w = 0; u.uGhost.value = 1; u.uCapOn.value = 0; u.uHoleB.value.w = 0; u.uHoleA.value.w = 0; this.mesh.visible = false; this.mesh.castShadow = true; this.dirty = true; }
+  reset() { for (const p of this.parts) { p.off.set(0, 0, 0); p.vis = 1; p.hi = 0; p.spin = 0; p.tint = [0, 0, 0, 0]; } const u = this.u; u.uPeel.value.w = 0; u.uGhost.value = 1; u.uCapOn.value = 0; u.uHoleB.value.w = 0; u.uHoleA.value.w = 0; u.uLens.value.z = 0; this.mesh.visible = false; this.mesh.castShadow = true; this.dirty = true; }
 }
-function buildSystem(name, meta, vraw, idx) {
-  const s = new System(name); const dv = new DataView(vraw.buffer);
-  let nv = meta.nv, ni = meta.ni; for (const p of meta.parts) if (p.m) { nv += p.r[1]; ni += p.i[1]; }
-  const pos = new Float32Array(nv * 3), nor = new Int8Array(nv * 4), dat = new Uint8Array(nv * 4), pid = new Uint16Array(nv), I = new Uint32Array(ni);
-  let v = 0, q = 0, k = 0;
-  const put = (m, right) => {
-    const p = new Part(s, k, m, right); s.parts.push(p); const b = v, sg = right ? -1 : 1; p.range = [b, m.r[1]]; p.irange = [q, m.i[1]];
-    for (let j = 0; j < m.r[1]; j++, v++) {
-      const o = (m.r[0] + j) * 16; pos[v * 3] = (LO[0] + SZ[0] * dv.getUint16(o, true) / 65535) * sg; pos[v * 3 + 1] = LO[1] + SZ[1] * dv.getUint16(o + 2, true) / 65535; pos[v * 3 + 2] = LO[2] + SZ[2] * dv.getUint16(o + 4, true) / 65535;
-      nor[v * 4] = dv.getInt8(o + 8) * sg; nor[v * 4 + 1] = dv.getInt8(o + 9); nor[v * 4 + 2] = dv.getInt8(o + 10);
-      dat[v * 4] = vraw[o + 11]; dat[v * 4 + 1] = vraw[o + 12]; dat[v * 4 + 2] = vraw[o + 13]; pid[v] = k;
-    }
-    for (let j = 0; j < m.i[1]; j += 3) { const a = idx[m.i[0] + j] - m.r[0] + b, c = idx[m.i[0] + j + 1] - m.r[0] + b, d = idx[m.i[0] + j + 2] - m.r[0] + b; I[q++] = a; I[q++] = right ? d : c; I[q++] = right ? c : d; }
-    k++;
-  };
-  for (const m of meta.parts) { put(m, false); if (m.m) put(m, true); }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 4, true));
-  g.setAttribute('aData', new THREE.BufferAttribute(dat, 4)); g.setAttribute('aPart', new THREE.BufferAttribute(pid, 1)); g.setIndex(new THREE.BufferAttribute(I, 1));
-  finish(s, g, name !== 'skin'); return s;
-}
-export function finish(s, g, cut) {
+function buildSystem(name, d) {
+  const s = new System(name); let k = 0; for (const m of d.meta.parts) { s.parts.push(new Part(s, k++, m, false)); if (m.m) s.parts.push(new Part(s, k++, m, true)); } s.rng = d.rng; s.lods = d.lods;
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(d.pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(d.nor, 4, true));
+  g.setAttribute('aData', new THREE.BufferAttribute(d.dat, 4)); g.setAttribute('aPart', new THREE.BufferAttribute(d.pid, 1)); g.setIndex(new THREE.BufferAttribute(d.I, 1));
   const n = s.parts.length; s.data = new Float32Array(n * 16); for (const p of s.parts) { const o = p.i * 16; s.data.set([p.ax.x, p.ax.y, p.ax.z], o + 4); s.data.set([p.c.x, p.c.y, p.c.z], o + 8); }
   s.tex = new THREE.DataTexture(s.data, 4, n, THREE.RGBAFormat, THREE.FloatType); s.tex.needsUpdate = true;
-  s.mat = makeTissue({ parts: s.tex, cut, beats: /heart/.test(s.name) ? 1 : 0 }); s.mesh = new THREE.Mesh(g, s.mat); s.mesh.frustumCulled = false; s.mesh.castShadow = s.mesh.receiveShadow = true; s.mesh.customDepthMaterial = makeDepth(s.mat); s.mesh.userData.sys = s;
+  const beats = /heart/.test(name) ? 1 : 0; s.mat = makeTissue({ parts: s.tex, mode: 'fast', beats }); s.mats = { fast: s.mat, disc: makeTissue({ mode: 'disc', share: s.mat }), cut: makeTissue({ mode: 'cut', share: s.mat }) }; s.pres = [];
+  // drawn as one batch of index ranges (the renderer's own multi-draw path, without its per-object matrices)
+  const batch = (mat) => { const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.isBatchedMesh = true; m._multiDrawInstances = m._matricesTexture = m._indirectTexture = m._colorsTexture = m.colorTexture = null; m._multiDrawCount = 0; return m; };
+  s.mesh = batch(s.mat); s.mesh.castShadow = s.mesh.receiveShadow = true; s.mesh.customDepthMaterial = makeDepth(s.mat); s.mesh.userData.sys = s; s.mesh._multiDrawStarts = new Int32Array(n); s.mesh._multiDrawCounts = new Int32Array(n);
+  s.pre = batch(s.pres[0] = makePre(s.mat, false)); s.pre.renderOrder = -500; s.pre._multiDrawStarts = s.mesh._multiDrawStarts; s.pre._multiDrawCounts = s.mesh._multiDrawCounts; s.pre.visible = false;
+  const S = new Int32Array(n), C = new Int32Array(n), keep = {}; s.mesh.onBeforeShadow = () => { const m = s.mesh; keep.s = m._multiDrawStarts; keep.c = m._multiDrawCounts; keep.n = m._multiDrawCount; m._multiDrawStarts = S; m._multiDrawCounts = C; m._multiDrawCount = s.lists(S, C, 900); }; s.mesh.onAfterShadow = () => { const m = s.mesh; m._multiDrawStarts = keep.s; m._multiDrawCounts = keep.c; m._multiDrawCount = keep.n; };
+  return s;
 }
 
 // Camera rig: scripted shot plus the viewer's own orbit, both smoothed.

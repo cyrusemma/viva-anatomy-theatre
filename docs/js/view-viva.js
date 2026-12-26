@@ -25,5 +25,5 @@ export class Viva {
     b.replaceChildren(h('h2', { textContent: 'What is the lit structure?' }), this.options(shuffle([name, ...pool]), name, async ok => { const t = await text(), key = hit[0].name, lat = t.latin[key], d = t.text[key]; if (this.cancel !== my) return; b.append(h('p', {}, (ok ? 'Correct. ' : 'It is ' + name + '. '), lat ? h('span', { className: 'latin', textContent: lat }) : '')); if (d) b.append(h('p', { textContent: d.length > 330 ? d.slice(0, 330).replace(/\s\S*$/, '') + ' …' : d })); b.append(more()); }));
   }
   backdrop() { for (const k in this.st.systems) this.st.systems[k].reset(); for (const n of ['bone', 'muscle']) this.st.systems[n].show(true); this.st.rig.home(); this.st.rig.shot({ t: [0, 1.25, 0], yaw: .5, pitch: .04, dist: 1.9, fov: 28, shift: [innerWidth > 760 ? -.15 : 0, 0] }); }
-  frame(dt, time) { }
+  frame() { return false; }
 }
