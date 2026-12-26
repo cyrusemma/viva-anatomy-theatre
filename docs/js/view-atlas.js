@@ -1,4 +1,5 @@
 import { V, clamp, lerp } from './engine.js';
+import { snd } from './sound.js';
 import { U } from './tissue.js';
 const NAMES = { skin: 'Skin', fascia: 'Fascia', muscle: 'Muscles', bone: 'Bones', joint: 'Joints', vessel: 'Vessels', nerve: 'Nerves', organ: 'Organs', heart: 'Heart', brain: 'Brain', lymph: 'Lymphatic' };
 const SING = { skin: 'Skin region', fascia: 'Fascia', muscle: 'Muscle', bone: 'Bone', joint: 'Joint or ligament', vessel: 'Blood vessel', nerve: 'Nerve', organ: 'Organ', heart: 'Heart', brain: 'Brain and spinal cord', lymph: 'Lymphatic structure', vheart: 'Heart' };
@@ -10,7 +11,7 @@ export class Atlas {
   constructor(st, app) {
     this.st = st; this.app = app; this.on = new Set(['muscle', 'bone']); this.ex = 0; this.iso = null; this.sel = null; const box = $('#sys');
     for (const k in NAMES) { const l = document.createElement('label'), i = document.createElement('input'); i.type = 'checkbox'; i.checked = this.on.has(k); i.dataset.k = k; l.append(i, NAMES[k]); box.append(l); i.onchange = () => this.toggle(k, i.checked); }
-    $('#explode').oninput = e => { this.ex = +e.target.value; this.apply(); };
+    $('#explode').oninput = e => { const v = +e.target.value; if (Math.abs(v - this.ex) > .002) snd.play('whoosh', .45); this.ex = v; this.apply(); };
     const tn = $('#tone'); const sp = document.createElement('span'); sp.textContent = 'Skin tone'; tn.append(sp); TONES.forEach((c, i) => { const b = document.createElement('button'), d = document.createElement('i'); d.style.background = c; b.setAttribute('aria-label', 'Skin tone ' + (i + 1) + ' of 5'); b.setAttribute('aria-pressed', i === 3); b.append(d); b.onclick = () => { U.uSkin.value.set(c); tn.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); if (!this.on.has('skin')) this.toggle('skin', true); try { localStorage.vivaTone = c; } catch { } }; tn.append(b); }); try { if (TONES.includes(localStorage.vivaTone)) { U.uSkin.value.set(localStorage.vivaTone); [...tn.querySelectorAll('button')].forEach((b, i) => b.setAttribute('aria-pressed', TONES[i] === localStorage.vivaTone)); } } catch { }
     $('#a-reset').onclick = () => this.reset(); $('.card .x').onclick = () => this.select(null); $('#c-iso').onclick = () => { this.iso = this.iso ? null : this.sel; this.apply(); this.btn(); if (this.iso) this.focus(this.sel); }; $('#c-focus').onclick = () => this.focus(this.sel); $('#c-hide').onclick = () => { this.sel.hid = true; this.select(null); };
     const f = $('#find'); f.oninput = () => this.search(f.value); f.onkeydown = e => { if (e.key === 'Enter') $('#hits button')?.click(); };
@@ -22,11 +23,11 @@ export class Atlas {
   sync() { document.querySelectorAll('#sys input').forEach(i => i.checked = this.on.has(i.dataset.k)); }
   async toggle(k, v) { v ? this.on.add(k) : this.on.delete(k); this.sync(); if (v && !this.st.systems[k]) await this.app.need([k]); this.apply(); }
   apply() {
-    if (!this.st.alive(this)) return; const only = this.iso; for (const k in this.st.systems) { const s = this.st.systems[k]; if (k === 'vheart' || k === 'stern') { s.show(false); continue; } const on = this.on.has(k); s.show(on); if (!on) continue; s.u.uCapOn.value = 0;
+    if (!this.st.alive(this)) return; const only = this.iso; for (const k in this.st.systems) { const s = this.st.systems[k]; if (!NAMES[k]) { s.show(false); continue; } const on = this.on.has(k); s.show(on); if (!on) continue; s.u.uCapOn.value = 0;
       for (const p of s.parts) { const h = Math.hypot(p.c.x, p.c.z); const e = this.ex * REACH[k], j = 1 + .35 * ((p.i * 7) % 5) / 5; p.off.set(p.c.x / (h + .05) * e * (.45 + h * 2.2) * j, (p.c.y - 1) * e * .55, (p.c.z - .01) / (h + .05) * e * (.45 + h * 2.2) * j); if (p === only) p.off.set(0, 0, 0); p.vis = p.hid || (only && p !== only) ? 0 : 1; p.hi = p === this.sel && !only ? 1 : 0; } s.touch(); }
   }
   btn() { $('#c-iso').textContent = this.iso ? 'Show the rest' : 'Isolate'; }
-  click(e) { if (this.iso) return; const p = this.st.pick(e.clientX, e.clientY, [...this.on]); this.select(p); }
+  click(e) { if (this.iso) return; const p = this.st.pick(e.clientX, e.clientY, [...this.on]); if (p) snd.play('open'); this.select(p); }
   async select(p, quiet) {
     this.sel = p; if (!p) this.iso = null; $('#card').hidden = !p; $('#a-hint').hidden = !!p; $('.tools-l').classList.toggle('under', !!p); if (!quiet) this.apply(); if (!p) return; this.btn(); $('#c-name').textContent = p.label; $('#c-latin').textContent = ''; $('#c-text').textContent = ''; $('#c-meta').textContent = SING[p.sys.name]; const t = await text(); if (this.sel !== p) return; $('#c-latin').textContent = t.latin[p.name] || ''; let d = t.text[p.name] || 'No note is recorded for this structure.'; const cut = d.length > 430 ? d.slice(0, 380).replace(/[^.]*$/, '') || d.slice(0, 380) + ' …' : d; $('#c-text').textContent = cut; $('#c-more').hidden = cut === d; $('#c-more').onclick = () => { $('#c-text').textContent = d; $('#c-more').hidden = true; };
   }

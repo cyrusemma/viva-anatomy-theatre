@@ -37,6 +37,14 @@ const TIS = [
   [0xa8473a, 0x5c1a14, .4, .6, 1., [0, .4, 0, 1], 26], // red marrow
   [0xc9635a, 0x8c2f2a, .4, .6, .5, [0, 0, .5, .8], 24], // dermis
   [0xc9493a, 0x7d1a15, .26, .9, .3, [.2, 0, 1, 0], 14], // inflamed bowel
+  [0xd18a80, 0x9a4a46, .36, .7, .35, [.5, 0, .6, .1], 14], // muscle of the uterus
+  [0xc9483f, 0x861f1e, .26, .95, .35, [0, .5, .8, 0], 22], // lining of the uterus
+  [0xe0918a, 0xb35752, .3, .85, .25, [.4, 0, .9, 0], 20], // uterine tube
+  [0xead8cd, 0xc2a196, .34, .7, .3, [0, .2, .35, .7], 26], // ovary
+  [0xe39a86, 0xc0604f, .40, .5, .16, [0, 0, .7, .5], 11], // fetal skin
+  [0x96302f, 0x521218, .3, .85, .5, [0, 1, .5, 0], 10], // placenta, maternal side
+  [0xb98295, 0x6c3a55, .2, 1, .15, [.2, 0, .9, 0], 10], // placenta, fetal side
+  [0xe8d9d6, 0xb9a0b4, .18, 1, .08, [.2, 0, .5, 0], 14], // umbilical cord
 ];
 const tisTex = () => { const d = new Float32Array(TIS.length * 16), c = (h, k) => (((h >> k) & 255) / 255) ** 2.2; TIS.forEach(([a, b, r, w, u, p, s], i) => d.set([c(a, 16), c(a, 8), c(a, 0), r, c(b, 16), c(b, 8), c(b, 0), w, ...p, u, s, 0, 0], i * 16)); const t = new THREE.DataTexture(d, 4, TIS.length, THREE.RGBAFormat, THREE.FloatType); t.needsUpdate = true; return t; };
 
@@ -124,6 +132,7 @@ const FCLIP = `
   gP=vObj; vec3 wn=normalize(vNormalW);
   #ifdef DISC
   if(uLens.z>0.){ vec2 q=(gl_FragCoord.xy-uLens.xy)*vec2(1.,1.); float r=length(q)/uLens.z; r+=(fbm3(vObj*5.,wn)-.5)*.10; if(r<uLens.w) discard; gGlow=1.-smoothstep(uLens.w,uLens.w+.035,r); }
+  if(uLens.z<0.&&length(gl_FragCoord.xy-uLens.xy)>-uLens.z*1.09) discard;
   if(vPV.x<.999){ if(vPV.x<=ign(gl_FragCoord.xy+vTint.w*17.)) discard; }
   if(uGhost<.999){ if(uGhost<=ign(gl_FragCoord.xy)) discard; }
   if(uPeel.w>0.){ // sweeping reveal: xyz direction, w progress distance
@@ -281,6 +290,7 @@ void main(){ vec3 transformed=position; int row=int(aPart+.5); vec4 t0=texelFetc
   transformed+=t0.xyz; gl_Position=projectionMatrix*modelViewMatrix*vec4(transformed,1.); }`,
     fragmentShader: disc ? simpleF('gl_FragColor=vec4(0.);').replace('flat varying vec4 vId;', NOISE).replace('if(vPV.x<.5) discard;', `vec3 wn=normalize(vNormalW);
   if(uLens.z>0.){ float r=length(gl_FragCoord.xy-uLens.xy)/uLens.z; r+=(fb(vObj*5.,wn)-.5)*.10; if(r<uLens.w) discard; }
+  if(uLens.z<0.&&length(gl_FragCoord.xy-uLens.xy)>-uLens.z*1.09) discard;
   if(vPV.x<.999&&vPV.x<=ign(gl_FragCoord.xy+vTint.w*17.)) discard; if(uGhost<.999&&uGhost<=ign(gl_FragCoord.xy)) discard;`) : 'void main(){ gl_FragColor=vec4(0.); }',
   }); return m;
 }

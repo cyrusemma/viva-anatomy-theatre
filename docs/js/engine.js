@@ -4,7 +4,7 @@ import { HDRLoader } from './HDRLoader.js';
 import { bytes, decode } from './decode.js';
 import { U, makeTissue, makeDepth, makePick, makePre } from './tissue.js';
 
-export const SYSTEMS = ['skin', 'fascia', 'muscle', 'bone', 'joint', 'heart', 'vheart', 'vessel', 'nerve', 'brain', 'organ', 'lymph', 'stern', 'fem'];
+export const SYSTEMS = ['skin', 'fascia', 'muscle', 'bone', 'joint', 'heart', 'vheart', 'vessel', 'nerve', 'brain', 'organ', 'lymph', 'stern', 'fem', 'baby', 'plac', 'embryo'];
 export const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 export const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 export const lerp = (a, b, t) => a + (b - a) * t;
@@ -34,17 +34,17 @@ export class Stage {
     this.systems = {}; this.updates = new Set();
     this.key = new THREE.SpotLight(0xfff4e6, 9, 0, .5, .65, 0); this.key.position.set(.5, 2.7, 1.5); this.key.target.position.set(0, 1.1, 0);
     this.key.castShadow = true; const sh = this.key.shadow; sh.mapSize.set(1024, 1024); sh.bias = -.0006; sh.normalBias = .0012; sh.radius = 5; sh.camera.near = .3; sh.camera.far = 6;
-    this.rim = new THREE.DirectionalLight(0x9fd8d2, 1.1); this.rim.position.set(-1.6, 1.8, -2);
+    this.rim = new THREE.DirectionalLight(0x9db8ff, 1.7); this.rim.position.set(-1.6, 1.8, -2);
     this.fill = new THREE.DirectionalLight(0xffd9c0, .35); this.fill.position.set(-2, .6, 2);
     this.scene.add(this.key, this.key.target, this.rim, this.rim.target, this.fill, this.fill.target);
     // backdrop
-    this.bg = { uA: { value: new THREE.Color('#0d4a45') }, uB: { value: new THREE.Color('#041f1f') }, uC: { value: new THREE.Vector3(.5, .55, .75) }, uAsp: { value: 1 } };
+    this.bg = { uA: { value: new THREE.Color('#3a62ff') }, uB: { value: new THREE.Color('#0b1560') }, uD: { value: new THREE.Color('#ff6b4a') }, uTime: U.uTime, uC: { value: new THREE.Vector3(.5, .55, .75) }, uAsp: { value: 1 } };
     const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms: this.bg, depthTest: false, depthWrite: false,
       vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,.9999,1.); }`,
-      fragmentShader: `varying vec2 vUv; uniform vec3 uA,uB,uC; uniform float uAsp; void main(){ vec2 d=(vUv-uC.xy)*vec2(uAsp,1.)/uC.z; float k=exp(-dot(d,d)*1.6); gl_FragColor=vec4(mix(uB,uA,k),1.); }` }));
+      fragmentShader: `varying vec2 vUv; uniform vec3 uA,uB,uC,uD; uniform float uAsp,uTime; void main(){ vec2 a=vec2(uAsp,1.),d=(vUv-uC.xy-vec2(.05*sin(uTime*.11),.04*cos(uTime*.13)))*a/uC.z,e=(vUv-vec2(.86+.06*cos(uTime*.09),.10+.07*sin(uTime*.12)))*a/.62,g=(vUv-vec2(.06,.95))*a/.7; float k=exp(-dot(d,d)*1.6); vec3 c=mix(uB,uA,k); c=mix(c,uD,exp(-dot(e,e)*2.2)*.42); c=mix(c,uA*1.25,exp(-dot(g,g)*2.4)*.30); gl_FragColor=vec4(c,1.); }` }));
     q.frustumCulled = false; q.renderOrder = -1000; this.scene.add(q);
-    this.rig = new Rig(this);
-    this.post = { uBloom: { value: .16 }, uAper: { value: 0 }, uFocus: { value: 1.5 }, uExp: { value: 1 }, uAO: { value: 1 }, uFade: { value: 1 }, uVig: { value: .55 }, uSat: { value: .94 } };
+    this.rig = new Rig(this); this.dip = 1; this.veil = 1; this.want = null; this.mood('#3a62ff', '#0b1560', '#ff6b4a', true);
+    this.post = { uBloom: { value: .16 }, uAper: { value: 0 }, uFocus: { value: 1.5 }, uExp: { value: 1 }, uAO: { value: 1 }, uFade: { value: 1 }, uVig: { value: .30 }, uSat: { value: 1.06 } };
     this._post(); this.resize(); addEventListener('resize', () => this.resize());
     this.clock = new THREE.Clock(); this.need = 3; this.gov = { n: 0, sum: 0, good: 0, ceil: LEVELS.length - 1, wait: 0 }; this._cam = new Float64Array(20); this.setLevel(quality.level, true);
   }
@@ -135,11 +135,16 @@ export class Stage {
     vis.forEach(o => o.material = o.userData.keep); hid.forEach(o => o.visible = true); { const a = r.width / r.height; cam.setViewOffset(a, 1, g.ox * a, g.oy, a, 1); } cam.updateProjectionMatrix();
     if (px[3] < 128) return null; return this.systems[SYSTEMS[px[2]]].parts[px[0] + px[1] * 256];
   }
+  // the colour of the room: centre, edge, accent glow. Everything glides to it.
+  mood(a, b, d, now) { const k = a + b + d; if (k === this.mk && !now) return; this.mk = k; const w = this.want = { a: new THREE.Color(a), b: new THREE.Color(b), d: new THREE.Color(d) }; w.r = w.a.clone().lerp(new THREE.Color('#ffffff'), .42); w.f = w.d.clone().lerp(new THREE.Color('#ffe2cc'), .55); if (now) this.tint(1); }
+  tint(k) { const w = this.want; if (!w) return false; const B = this.bg; B.uA.value.lerp(w.a, k); B.uB.value.lerp(w.b, k); B.uD.value.lerp(w.d, k); this.rim.color.lerp(w.r, k); this.fill.color.lerp(w.f, k); const c = B.uB.value; this.mF?.uniforms.uFadeC.value.set(c.r, c.g, c.b).multiplyScalar(.9).set(...['r', 'g', 'b'].map(x => 1.055 * Math.pow(c[x] * .8, 1 / 2.4) - .04)); const q = x => Math.abs(B.uA.value[x] - w.a[x]) + Math.abs(B.uB.value[x] - w.b[x]) + Math.abs(B.uD.value[x] - w.d[x]); if (q('r') + q('g') + q('b') < .004) { if (k < 1) this.tint(1); this.want = null; } return true; }
+  // dip through the room colour, swap the scene, come back
+  async cross(fn, ms = 240) { const go = to => new Promise(ok => { const from = this.veil, t0 = performance.now(), f = t => { const k = clamp((t - t0) / ms); this.veil = lerp(from, to, k * k * (3 - 2 * k)); this.poke(); k < 1 && !document.hidden ? requestAnimationFrame(f) : (this.veil = to, ok()); }; requestAnimationFrame(f); }); if (!reduced) await go(0); await fn(); if (!reduced) go(1); else this.veil = 1; }
   poke() { this.need = Math.max(this.need, 2); }
   frame(force) {
     const dt = Math.min(.05, this.clock.getDelta()); U.uTime.value += dt; this.dt = dt; let live = false;
     for (const f of this.updates) if (f(dt, U.uTime.value) !== false) live = true;
-    this.rig.update(dt); const c = this.camera; c.updateMatrixWorld();
+    if (this.tint(reduced ? 1 : 1 - Math.exp(-dt * 2.6))) live = true; this.rig.update(dt); const c = this.camera; c.updateMatrixWorld();
     const a = this._cam, m = c.matrixWorld.elements, q = c.projectionMatrix.elements; let mv = false; for (let i = 0; i < 20; i++) { const v = i < 16 ? m[i] : q[[0, 5, 8, 9][i - 16]]; if (Math.abs(v - a[i]) > 2e-6) { mv = true; a[i] = v; } }
     let ch = false; for (const k in this.systems) if (this.systems[k].commit()) ch = true;
     if (!(live || mv || ch || force || this.need > 0)) return false; if (this.need > 0) this.need--;
@@ -153,10 +158,10 @@ export class Stage {
     if (heart) { const w = b.x + b.y * 3 + b.w * this._n + U.uHeartShift.value.y; if (Math.abs(w - (this._b ?? 9)) > .04 && this._n % (quality.level > 2 ? 2 : 3) === 0) { this._b = w; up = true; } }
     if (this.props && live && (this.props === 2 || this._n % 3 === 0)) up = true; if (up) this.renderer.shadowMap.needsUpdate = true;
   }
-  render(live = true) {
+  render(live = true) { this.post.uFade.value = this.dip * this.veil;
     const r = this.renderer, c = this.camera; c.updateMatrixWorld(); this.shadows(live);
     PM.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse); FR.setFromProjectionMatrix(PM); const pix = this.err * 2 * Math.tan(c.fov * Math.PI / 360) / this.H * 1e6;
-    for (const k in this.systems) { const s = this.systems[k]; s.pre.visible = false; if (!s.mesh.visible) continue; s.pose(!small); s.mesh.material.userData.proj.value.copy(c.projectionMatrix); s.cull(c.position, FR, pix); }
+    for (const k in this.systems) { const s = this.systems[k]; s.pre.visible = false; if (!s.mesh.visible) continue; s.W = this.W; s.H = this.H; s.F = c.projectionMatrix.elements[5] * this.H * .5; s.pose(!small); s.mesh.material.userData.proj.value.copy(c.projectionMatrix); s.free ? s.whole(pix, c.position) : s.cull(c.position, FR, pix); }
     this.nf.uN.value = c.near; this.nf.uF.value = c.far; this.mAO.uniforms.uTan.value = Math.tan(c.fov * Math.PI / 360);
     r.setRenderTarget(this.rt); r.setClearColor(0, 1); r.clear(); r.render(this.scene, c);
     const pass = (m, t) => { this.quad.material = m; r.setRenderTarget(t); r.render(this.qs, this.qc); };
@@ -167,7 +172,7 @@ export class Stage {
   }
 }
 
-const PM = new THREE.Matrix4(), FR = new THREE.Frustum(), BASE = new URL('data/', document.baseURI).href;
+const S4 = new THREE.Vector4(), PM = new THREE.Matrix4(), FR = new THREE.Frustum(), BASE = new URL('data/', document.baseURI).href;
 let wk = null, jobs = new Map(), jn = 0; function unpack(name, on) { // in a worker where possible, on the page where not
   if (wk === null) try { wk = new Worker(new URL('./decode.worker.js', import.meta.url), { type: 'module' }); wk.onmessage = ({ data }) => { const j = jobs.get(data.id); if (!j) return; if (data.p) return j.on(data.p); jobs.delete(data.id); data.d ? j.ok(data.d) : decode(BASE, j.name, j.on).then(j.ok, j.no); }; wk.onerror = () => { wk = false; for (const [id, j] of jobs) { jobs.delete(id); decode(BASE, j.name, j.on).then(j.ok, j.no); } }; } catch { wk = false; }
   if (!wk) return decode(BASE, name, on); return new Promise((ok, no) => { const id = ++jn; jobs.set(id, { ok, no, on, name }); wk.postMessage({ id, base: BASE, name }); });
@@ -193,20 +198,23 @@ export class System {
   }
   // choose the cheapest shader that can draw the present state
   pose(pre) {
-    const u = this.u, cut = u.uCapOn.value > .5, disc = this.part || u.uGhost.value < .999 || u.uPeel.value.w > 0 || u.uHoleA.value.w > 0 || u.uHoleB.value.w > 0 || u.uLens.value.z > 0, m = this.mats[cut ? 'cut' : disc ? 'disc' : 'fast'];
+    const u = this.u, cut = u.uCapOn.value > .5, disc = this.part || u.uGhost.value < .999 || u.uPeel.value.w > 0 || u.uHoleA.value.w > 0 || u.uHoleB.value.w > 0 || u.uLens.value.z !== 0, m = this.mats[cut ? 'cut' : disc ? 'disc' : 'fast'];
     this.mesh.material = m; const on = pre && !cut; this.pre.visible = on; m.depthWrite = !(on && disc); if (on) this.pre.material = this.pres[disc ? 1 : 0] ||= makePre(this.mat, disc);
   }
   // one draw list per frame: only structures in view, each at the level of detail its size on screen deserves
   cull(eye, fr, pix) {
-    const P = fr.planes, R = this.rng, m = this.mesh, A = m._multiDrawStarts, B = m._multiDrawCounts, slack = this.u.uBe.value ? .02 + U.uHeartShift.value.length() : 0; let n = 0, end = -1;
+    const P = fr.planes, R = this.rng, m = this.mesh, A = m._multiDrawStarts, B = m._multiDrawCounts, slack = this.u.uBe.value ? .02 + U.uHeartShift.value.length() : 0; const q4 = this.u.uLens.value, win = q4.z < 0; let n = 0, end = -1;
     for (const p of this.parts) {
       if (p.vis <= .002) continue; const spin = p.spin !== 0, x = p.c.x + p.off.x, y = p.c.y + p.off.y, z = p.c.z + p.off.z, r = p.rad + slack; let out = false; for (let i = 0; i < 6; i++) { const q = P[i], nn = q.normal; if (nn.x * x + nn.y * y + nn.z * z + q.constant < -r) { out = true; break; } } if (out && !spin) continue;
+      if (win) { S4.set(x, y, z, 1).applyMatrix4(PM); const k = 1 / S4.w, d = Math.hypot((S4.x * k * .5 + .5) * this.W - q4.x, (S4.y * k * .5 + .5) * this.H - q4.y); if (d > -q4.z * 1.1 + r * this.F * k) continue; }
       const e = Math.max(.004, Math.hypot(x - eye.x, y - eye.y, z - eye.z) - r) * pix, o = p.i * 9; let L = 0; for (let k = this.lods - 1; k > 0; k--) if (R[o + k * 3 + 2] < (k === p.lod ? 1.15 : 1) * e) { L = k; break; } p.lod = L;
       const s = R[o + L * 3], c = R[o + L * 3 + 1]; if (s === end) B[n - 1] += c; else { A[n] = s * 4; B[n++] = c; } end = s + c;
     }
     m._multiDrawCount = this.pre._multiDrawCount = n;
   }
-  lists(starts, counts, min) { let n = 0, end = -1; const R = this.rng; for (const p of this.parts) { if (p.vis <= .5) continue; const o = p.i * 9; let L = 0; for (let k = this.lods - 1; k > 0; k--) if (R[o + k * 3 + 2] < min) { L = k; break; } const s = R[o + L * 3], c = R[o + L * 3 + 1]; if (s === end) counts[n - 1] += c; else { starts[n] = s * 4; counts[n++] = c; } end = s + c; } return n; }
+  // a system that has been moved or scaled as one object: a single level of detail for all of it
+  whole(pix, eye) { const m = this.mesh; m.updateMatrixWorld(); this.pre.matrixAutoUpdate = false; this.pre.matrix.copy(m.matrixWorld); this.pre.matrixWorldNeedsUpdate = true; const k = m.scale.x, d = Math.max(.02, V(0, .9, 0).applyMatrix4(m.matrixWorld).distanceTo(eye) - .55 * k); let e = d * pix / k; m._multiDrawCount = this.pre._multiDrawCount = this.lists(m._multiDrawStarts, m._multiDrawCounts, e, .002); }
+  lists(starts, counts, min, lim = .5) { let n = 0, end = -1; const R = this.rng; for (const p of this.parts) { if (p.vis <= lim) continue; const o = p.i * 9; let L = 0; for (let k = this.lods - 1; k > 0; k--) if (R[o + k * 3 + 2] < min) { L = k; break; } const s = R[o + L * 3], c = R[o + L * 3 + 1]; if (s === end) counts[n - 1] += c; else { starts[n] = s * 4; counts[n++] = c; } end = s + c; } return n; }
   all() { const m = this.mesh; m._multiDrawCount = this.pre._multiDrawCount = this.lists(m._multiDrawStarts, m._multiDrawCounts, 0); }
   show(v) { this.mesh.visible = v; }
   get u() { return this.mat.userData.u; }

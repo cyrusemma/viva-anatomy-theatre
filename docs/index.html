@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <title>Viva Anatomy Theatre</title>
-<meta name="description" content="Learn the body by opening it: a 3D human body you can peel and take apart, a beating heart, and three operations shown cut by cut.">
+<meta name="description" content="Learn the body by opening it: a 3D human body you can peel and take apart, a beating heart, the whole story of how a baby is formed, and three operations shown cut by cut.">
 <meta property="og:title" content="Viva Anatomy Theatre">
-<meta property="og:description" content="Learn the body by opening it: a 3D human body you can peel and take apart, a beating heart, and three operations shown cut by cut.">
+<meta property="og:description" content="Learn the body by opening it: a 3D human body you can peel and take apart, a beating heart, the whole story of how a baby is formed, and three operations shown cut by cut.">
 <meta property="og:type" content="website">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#072a2a">
+<meta name="theme-color" content="#0b1560">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Albert+Sans:wght@400;500;600;700&family=STIX+Two+Text:ital@1&display=swap">
 <link rel="stylesheet" href="css/viva.css">
@@ -20,27 +20,30 @@
 <div id="curtain"><p id="load-text">Preparing the theatre</p><div class="bar" role="progressbar" aria-label="Loading"><i id="load-bar"></i></div></div>
 <header id="top">
   <a class="mark" href="#home">Viva</a>
+  <button id="snd" aria-pressed="true"><i aria-hidden="true"><b></b><b></b><b></b></i><span>Sound on</span></button>
   <button id="menu" aria-expanded="false" aria-controls="nav">Menu</button>
-  <nav id="nav"><a href="#atlas">Atlas</a><a href="#heart">Heart</a><a href="#theatre">Operations</a><a href="#viva">Test yourself</a><a href="#sources">Sources</a></nav>
+  <nav id="nav"><a href="#atlas">Atlas</a><a href="#heart">Heart</a><a href="#life">Making a baby</a><a href="#theatre">Operations</a><a href="#viva">Test yourself</a><a href="#sources">Sources</a></nav>
 </header>
 <div id="tags" aria-hidden="true"></div>
 
 <main id="home" class="film">
-  <section class="hero"><div><h1>Learn the body by opening it.</h1><p>Peel it, take it apart, stop its heart and start it again. Then follow three operations from the first cut to the last stitch.</p><p class="row"><a class="btn" href="#cabg">Watch a heart bypass</a><a class="btn quiet" href="#atlas">Open the atlas</a></p></div></section>
+  <section class="hero"><div><h1>Learn the body by opening it.</h1><p>Peel it, take it apart, stop its heart and start it again. Follow a sperm to the egg and watch a baby grow. Then stand in on three operations, first cut to last stitch.</p><p class="row"><a class="btn" href="#life">See how a baby is formed</a><a class="btn quiet" href="#cabg">Watch a heart bypass</a></p><div class="look" role="group" aria-label="What the round window shows"><span>Look through to</span><button data-look="muscle" aria-pressed="true">Muscle</button><button data-look="organ" aria-pressed="false">Organs</button><button data-look="bone" aria-pressed="false">Bone</button></div></div></section>
   <section><div><h2>Skin comes away first.</h2><p>The largest organ, about two square metres of it. Beneath lie fascia and more than six hundred muscles, each pulling along its own grain.</p></div></section>
   <section class="right"><div><h2>Every muscle has a direction.</h2><p>Read the fibres and you can predict the movement. Surgeons read them too, because a muscle split along its grain heals better than one that is cut.</p></div></section>
   <section><div><h2>Take it all apart.</h2><p>Each piece here is a separate, named structure at its true position. Skeleton, vessels and organs were inside the whole time.</p></div></section>
   <section class="right"><div><h2>Follow the blood inward.</h2><p>The heart moves about five litres every minute at rest, the body’s whole supply.</p></div></section>
   <section><div><h2>One hundred thousand beats a day.</h2><p>The coronary arteries on its surface feed the muscle itself. Where one narrows, everything beyond it is at risk.</p></div></section>
   <section class="right"><div><h2>Cut it open. It keeps beating.</h2><p>Chambers, valves and wall in section, moving through the same cycle you will be asked to draw in an exam.</p><p class="row"><a class="btn" href="#heart">Go inside the heart</a></p></div></section>
+  <section><div><h2>And then, start again.</h2><p>Two cells meet, and nine months later there is a person. Travel with the sperm, watch the egg answer, and see each week of growth.</p><p class="row"><a class="btn" href="#life">Follow the journey</a></p></div></section>
   <section class="doors"><div>
     <h2>Where to begin</h2>
-    <ul><li><a href="#atlas"><b>Atlas</b><span>Find, isolate and take apart more than 1,700 named structures, with Latin names and notes.</span></a></li>
-    <li><a href="#heart"><b>Heart</b><span>Scrub the cardiac cycle, block a coronary artery and watch the ECG answer.</span></a></li>
-    <li><a href="#cabg"><b>Coronary bypass</b><span>Fourteen steps, sternotomy to steel wires.</span></a></li>
-    <li><a href="#appendix"><b>Appendicectomy</b><span>Ten steps through the layers of the abdominal wall.</span></a></li>
-    <li><a href="#craniotomy"><b>Craniotomy</b><span>Eleven steps to lift a clot off the brain.</span></a></li>
-    <li><a href="#viva"><b>Test yourself</b><span>Name what is lit, or face the examiner’s questions.</span></a></li></ul>
+    <ul><li class="wide"><a href="#life" style="--k:#c4234f"><img src="img/door-life.webp" alt="" loading="lazy" width="720" height="420"><b>How a baby is formed</b><span>Fourteen chapters from ovary to birth, with a conception simulator you can run.</span></a></li>
+    <li><a href="#atlas" style="--k:#1f49d6"><img src="img/door-atlas.webp" alt="" loading="lazy" width="720" height="420"><b>Atlas</b><span>Take apart more than 1,700 named structures, with Latin names and notes.</span></a></li>
+    <li><a href="#heart" style="--k:#a8183f"><img src="img/door-heart.webp" alt="" loading="lazy" width="720" height="420"><b>Heart</b><span>Scrub the cardiac cycle, block a coronary artery and watch the ECG answer.</span></a></li>
+    <li><a href="#cabg" style="--k:#0a6a94"><img src="img/door-cabg.webp" alt="" loading="lazy" width="720" height="420"><b>Coronary bypass</b><span>Fourteen steps, sternotomy to steel wires.</span></a></li>
+    <li><a href="#appendix" style="--k:#b03c0a"><img src="img/door-appendix.webp" alt="" loading="lazy" width="720" height="420"><b>Appendicectomy</b><span>Ten steps through the layers of the abdominal wall.</span></a></li>
+    <li><a href="#craniotomy" style="--k:#0b6b78"><img src="img/door-craniotomy.webp" alt="" loading="lazy" width="720" height="420"><b>Craniotomy</b><span>Eleven steps to lift a clot off the brain.</span></a></li>
+    <li class="wide"><a href="#viva" style="--k:#2a2f8f"><img src="img/door-viva.webp" alt="" loading="lazy" width="720" height="420"><b>Test yourself</b><span>Name what is lit, or face the examiner’s questions.</span></a></li></ul>
     <p class="fine">For education only. Viva is a study aid. It does not replace clinical training, local protocols or medical advice. <a href="#sources">Sources and limits</a></p>
   </div></section>
 </main>
@@ -61,7 +64,7 @@
     <div data-pane="cycle"><h2 id="ph-name"></h2><p id="ph-text"></p><div id="wig"></div><p class="read"><span>Left ventricle <b id="r-lv"></b> mmHg</span><span>Aorta <b id="r-ao"></b> mmHg</span><span>Volume <b id="r-v"></b> mL</span></p></div>
     <div data-pane="conduct"><div id="cond"></div></div>
     <div data-pane="coron"><div id="cor-pick" class="picks"></div><h2 id="cor-name"></h2><p id="cor-text"></p><div id="leads"></div></div>
-    <div class="deck"><button id="h-play" class="btn">Pause</button><label class="slide">Rate <output id="h-bpm">75</output> a minute<input id="h-rate" type="range" min="10" max="150" step="5" value="30"></label><button id="h-cut" class="btn quiet" aria-pressed="true">Section</button><button id="h-snd" class="btn quiet" aria-pressed="false">Sound</button></div>
+    <div class="deck"><button id="h-play" class="btn">Pause</button><label class="slide">Rate <output id="h-bpm">75</output> a minute<input id="h-rate" type="range" min="10" max="150" step="5" value="30"></label><button id="h-cut" class="btn quiet" aria-pressed="true">Section</button></div>
     <p class="fine">Curves are schematic, drawn with typical resting values for an adult.</p>
   </aside>
 </div>
@@ -69,9 +72,10 @@
 <div id="theatre" class="ui"><div class="list"><h1>Three operations, cut by cut</h1><p>Play each step, drag the timeline in either direction, and turn the patient to see from any side.</p><ul id="ops"></ul><p class="fine">Surgical steps are simplified for teaching and vary between units and surgeons. Contains realistic surgical animation.</p></div></div>
 
 <div id="op" class="ui">
-  <aside class="panel step"><p class="meta"><span id="s-op"></span><span id="s-n"></span></p><h2 id="s-t"></h2><div class="body"><p id="s-d"></p><figure id="s-f" hidden></figure><h3>Why</h3><p id="s-w"></p><h3>Watch for</h3><p id="s-x"></p><details id="s-qa"><summary id="s-q"></summary><p id="s-a"></p></details></div></aside>
+  <aside class="panel step"><p class="meta"><span id="s-op"></span><span id="s-n"></span></p><h2 id="s-t"></h2><div class="body"><p id="s-d"></p><figure id="s-f" hidden></figure><h3 id="s-h1">Why</h3><p id="s-w"></p><h3 id="s-h2">Watch for</h3><p id="s-x"></p><details id="s-qa"><summary id="s-q"></summary><p id="s-a"></p></details></div></aside>
   <aside class="monitor" aria-label="Patient monitor"><canvas id="ecg" width="520" height="120"></canvas><dl id="vit"></dl></aside>
-  <div class="transport"><div class="btns"><button id="t-prev" class="btn quiet">Back</button><button id="t-play" class="btn">Play step</button><button id="t-next" class="btn quiet">Next</button></div><div class="track"><input id="t-bar" type="range" min="0" step=".002" value="0" aria-label="Position in the operation"><div id="t-ticks"></div></div><button id="t-lab" class="btn quiet" aria-pressed="true">Labels</button></div>
+  <aside class="panel side" id="side" hidden aria-label="Live figures"></aside>
+  <div class="transport"><div class="btns"><button id="t-prev" class="btn quiet">Back</button><button id="t-play" class="btn">Play step</button><button id="t-next" class="btn quiet">Next</button></div><div class="track"><input id="t-bar" type="range" min="0" step=".002" value="0" aria-label="Position on the timeline"><div id="t-ticks"></div></div><button id="t-lab" class="btn quiet" aria-pressed="true">Labels</button></div>
 </div>
 
 <div id="viva" class="ui">
